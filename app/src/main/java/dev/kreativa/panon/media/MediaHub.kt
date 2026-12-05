@@ -1,6 +1,10 @@
 package dev.kreativa.panon.media
 
+import android.app.ActivityOptions
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
@@ -90,6 +94,26 @@ object MediaHub {
         val c = controller ?: return
         if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
         else c.transportControls.play()
+    }
+
+    /** Buka app player yang sedang memutar (halaman "sedang diputar" kalau app menyediakannya). */
+    fun openPlayer(context: Context) {
+        val c = controller ?: return
+        runCatching {
+            val pi = c.sessionActivity
+            if (pi != null) {
+                val opts = if (Build.VERSION.SDK_INT >= 34) {
+                    ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                        .toBundle()
+                } else null
+                pi.send(context, 0, null, null, null, null, opts)
+            } else {
+                context.packageManager.getLaunchIntentForPackage(c.packageName)
+                    ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    ?.let(context::startActivity)
+            }
+        }
     }
 
     fun next() = controller?.transportControls?.skipToNext()

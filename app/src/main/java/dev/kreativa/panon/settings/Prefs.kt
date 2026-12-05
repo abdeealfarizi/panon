@@ -69,6 +69,9 @@ object Prefs {
 
     val showLyrics = Flag("show_lyrics", true)
     val shadow = Flag("shadow", true)
+    val showOnLock = Flag("show_on_lock", true)
+    val pillBattery = Flag("pill_battery", true)
+    val pillRinger = Flag("pill_ringer", true)
 
     // Skala ukuran (1 = bawaan) dan geser posisi (dp), terpisah untuk saat diam dan saat terbuka.
     val idleWidth = Num("idle_w", 1f, 0.7f..1.6f)
@@ -91,7 +94,7 @@ object Prefs {
         synchronized(this) {
             if (loaded) return
             sp = context.applicationContext.getSharedPreferences("panon", Context.MODE_PRIVATE)
-            (listOf(lyricsOnline, aurora, pillNotice, pillCharging, pillDevice, autoRestore, showLyrics, shadow, favoriteApps) +
+            (listOf(lyricsOnline, aurora, pillNotice, pillCharging, pillDevice, autoRestore, showLyrics, shadow, favoriteApps, showOnLock, pillBattery, pillRinger) +
                 idleLayout + openLayout).forEach { it.load() }
             loaded = true
         }

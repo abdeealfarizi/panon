@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
                             openOverlay = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                             openMedia = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                         )
+                        HowTo()
                         AppearanceSettings()
                         MusicSettings()
                         TimerSettings()
@@ -229,10 +230,13 @@ private fun PermissionRow(title: String, body: String, done: Boolean, onClick: (
 private fun AppearanceSettings() {
     val aurora by Prefs.aurora.flow.collectAsState()
     val shadow by Prefs.shadow.flow.collectAsState()
+    val onLock by Prefs.showOnLock.flow.collectAsState()
     Group("Tampilan") {
         ToggleRow("Aurora", "Cahaya warna album yang mengalir di dalam pil saat lagu diputar.", aurora) { Prefs.aurora.set(it) }
         Divider()
         ToggleRow("Bayangan", "Bayangan lembut di bawah pil supaya terlihat melayang.", shadow) { Prefs.shadow.set(it) }
+        Divider()
+        ToggleRow("Tampil di layar kunci", "Isi notifikasi tetap disembunyikan saat terkunci.", onLock) { Prefs.showOnLock.set(it) }
     }
 }
 
@@ -400,12 +404,18 @@ private fun PillSettings(
     val notice by Prefs.pillNotice.flow.collectAsState()
     val charging by Prefs.pillCharging.flow.collectAsState()
     val device by Prefs.pillDevice.flow.collectAsState()
+    val battery by Prefs.pillBattery.flow.collectAsState()
+    val ringerOn by Prefs.pillRinger.flow.collectAsState()
     Group("Pemberitahuan") {
         ToggleRow("Notifikasi", "Isi pesan disembunyikan saat layar terkunci.", notice) { Prefs.pillNotice.set(it) }
         Divider()
         ToggleRow("Mulai mengisi daya", null, charging) { Prefs.pillCharging.set(it) }
         Divider()
         ToggleRow("Earbuds dan speaker tersambung", null, device) { Prefs.pillDevice.set(it) }
+        Divider()
+        ToggleRow("Baterai lemah", "Saat baterai turun ke 20% dan 10%.", battery) { Prefs.pillBattery.set(it) }
+        Divider()
+        ToggleRow("Mode senyap dan getar", "Saat mode dering berubah.", ringerOn) { Prefs.pillRinger.set(it) }
         Divider()
         ToggleRow(
             "Sembunyikan banner sistem",
@@ -434,6 +444,29 @@ private fun SystemSettings() {
         ) {
             Prefs.autoRestore.set(it)
             if (it) SelfHeal.ensureOverlay(ctx)
+        }
+    }
+}
+
+/** Ringkasan gestur di bagian atas Pengaturan. */
+@Composable
+private fun HowTo() {
+    Group("Cara pakai") {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(
+                "Ketuk" to "Buka panel: musik, timer, atau mulai cepat saat diam",
+                "Tahan" to "Shortcut: senter, screenshot, kunci layar, app favorit",
+                "Geser kiri / kanan" to "Lagu berikutnya / sebelumnya",
+            ).forEach { (gesture, action) ->
+                Row {
+                    Text(
+                        gesture, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(0.42f),
+                    )
+                    Text(action, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.58f))
+                }
+            }
+            Hint("Panon bersembunyi saat HP miring (landscape), misalnya saat menonton video atau main game.")
         }
     }
 }

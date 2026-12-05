@@ -53,6 +53,11 @@ class PanonService : AccessibilityService() {
         show()
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        Screen.onConfiguration(newConfig)
+    }
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
@@ -131,16 +136,25 @@ class PanonService : AccessibilityService() {
                 val h = t.height.px()
                 val x = anchor.offsetX + t.x.px()
                 val y = t.y.px()
-                if (touchLp.width != w || touchLp.height != h || touchLp.x != x || touchLp.y != y) {
-                    touchLp.width = w
-                    touchLp.height = h
+                // Panon bersembunyi (ukuran 0): jendela sentuh dibuat tidak bisa disentuh, supaya tidak menelan sentuhan.
+                val off = w == 0 || h == 0
+                val flags = if (off) touchLp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                else touchLp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                val nw = w.coerceAtLeast(1)
+                val nh = h.coerceAtLeast(1)
+                if (touchLp.width != nw || touchLp.height != nh || touchLp.x != x || touchLp.y != y || touchLp.flags != flags) {
+                    touchLp.width = nw
+                    touchLp.height = nh
                     touchLp.x = x
                     touchLp.y = y
+                    touchLp.flags = flags
                     if (touch.isAttachedToWindow) wm.updateViewLayout(touch, touchLp)
                 }
             }
         }
         drawHost.addView(compose)
+        // Status bar disembunyikan app lain (video/game layar penuh) -> Panon ikut bersembunyi.
+
 
         wm.addView(drawHost, drawLp)
         wm.addView(touch, touchLp)

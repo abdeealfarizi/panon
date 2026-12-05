@@ -24,6 +24,12 @@ sealed class Pill(val showMs: Long) {
 
     data class Device(val name: String) : Pill(3_000)
 
+    /** Baterai turun ke 20% atau 10% dan tidak sedang mengisi daya. */
+    data class Battery(val level: Int) : Pill(4_000)
+
+    /** Mode dering berubah: AudioManager.RINGER_MODE_SILENT / VIBRATE / NORMAL. */
+    data class Ringer(val mode: Int) : Pill(2_000)
+
     /** Timer habis, atau pergantian fokus/istirahat. */
     data class Done(val title: String, val text: String, val phase: Phase) : Pill(6_000)
 }

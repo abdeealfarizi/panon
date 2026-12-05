@@ -32,6 +32,33 @@ class SystemPills(private val context: Context) {
         }
     }
 
+    /** Level terakhir; pill hanya muncul saat level BARU melewati 20% atau 10% ke bawah. */
+    private var lastLevel = -1
+
+    private val battery = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val raw = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (raw < 0 || scale <= 0) return
+            val level = raw * 100 / scale
+            // Tercolok ke charger (AC/USB/wireless) = tidak perlu diperingatkan.
+            val charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            val prev = lastLevel
+            lastLevel = level
+            if (prev < 0 || charging || !Prefs.pillBattery.value) return
+            if ((prev > 20 && level <= 20) || (prev > 10 && level <= 10)) PillHub.post(Pill.Battery(level))
+        }
+    }
+
+    private val ringer = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            // Siaran pertama saat mendaftar adalah keadaan sekarang, bukan perubahan.
+            if (SystemClock.elapsedRealtime() - startedAt < 1500 || !Prefs.pillRinger.value) return
+            val mode = i.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
+            if (mode >= 0) PillHub.post(Pill.Ringer(mode))
+        }
+    }
+
     private val sinks = setOf(
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER,
         AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
@@ -57,10 +84,14 @@ class SystemPills(private val context: Context) {
             context, power, IntentFilter(Intent.ACTION_POWER_CONNECTED), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         audio?.registerAudioDeviceCallback(devices, main)
+        ContextCompat.registerReceiver(context, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(context, ringer, IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     fun stop() {
         runCatching { context.unregisterReceiver(power) }
+        runCatching { context.unregisterReceiver(battery) }
+        runCatching { context.unregisterReceiver(ringer) }
         audio?.unregisterAudioDeviceCallback(devices)
     }
 }

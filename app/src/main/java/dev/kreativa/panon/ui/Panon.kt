@@ -15,6 +15,17 @@ import dev.kreativa.panon.pills.PillHub
 import dev.kreativa.panon.sessions.Phase
 import dev.kreativa.panon.sessions.Session
 import dev.kreativa.panon.sessions.Sessions
+import android.media.AudioManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import dev.kreativa.panon.overlay.Screen
 import android.animation.ValueAnimator
 import androidx.compose.runtime.CompositionLocalProvider
@@ -160,12 +171,14 @@ private fun pillSize(p: Pill, anchor: Anchor): DpSize = when (p) {
     is Pill.Charging -> DpSize(214.dp, anchor.pillHeight)
     is Pill.Device -> DpSize(300.dp, LyricPill.height)
     is Pill.Done -> DpSize(300.dp, 86.dp)
+    is Pill.Battery -> DpSize(300.dp, LyricPill.height)
+    is Pill.Ringer -> DpSize(214.dp, anchor.pillHeight)
 }
 
 private fun pillCorner(p: Pill, anchor: Anchor): Dp = when (p) {
     is Pill.Notice, is Pill.Done -> 28.dp
-    is Pill.Charging -> anchor.pillHeight / 2
-    is Pill.Device -> LyricPill.corner
+    is Pill.Charging, is Pill.Ringer -> anchor.pillHeight / 2
+    is Pill.Device, is Pill.Battery -> LyricPill.corner
 }
 
 private fun cornerOf(mode: Mode, anchor: Anchor, lyrics: Boolean): Dp = when {
@@ -268,6 +281,17 @@ fun Panon(
     val session by Sessions.current.collectAsState()
     val previewOpen by Preview.open.collectAsState()
     val screenOn by Screen.on.collectAsState()
+    val landscape by Screen.landscape.collectAsState()
+    val locked by Screen.locked.collectAsState()
+    val showOnLock by Prefs.showOnLock.flow.collectAsState()
+    // Sembunyi saat landscape (kamera pindah ke samping; video/game layar penuh) atau terkunci (kalau dimatikan).
+    val hidden = !previewOpen && (landscape || (locked && !showOnLock))
+    LaunchedEffect(hidden) {
+        if (hidden) {
+            expanded.value = false
+            shortcuts.value = false
+        }
+    }
     val mode = when {
         previewOpen || expanded.value || shortcuts.value -> Mode.Expanded
         pill != null -> Mode.Pill
@@ -315,7 +339,7 @@ fun Panon(
     val wall = rememberWallClock(running = screenOn && s != null && !s.paused && (mode == Mode.Session || mode == Mode.Expanded))
     // Animasi ambient hanya saat layar menyala, lagu diputar, dan animasi sistem tidak dimatikan.
     val motion = remember(screenOn) { ValueAnimator.areAnimatorsEnabled() }
-    val ambient = rememberAmbientClock(screenOn && motion && playing && (mode == Mode.Compact || mode == Mode.Expanded))
+    val ambient = rememberAmbientClock(screenOn && !hidden && motion && playing && (mode == Mode.Compact || mode == Mode.Expanded))
 
     // Pengaturan tampilan, ukuran, dan posisi.
     val auroraOn by Prefs.aurora.flow.collectAsState()
@@ -350,9 +374,10 @@ fun Panon(
     val offX = lay.dx
     val offY = lay.dy
 
-    LaunchedEffect(target, offX, offY) {
-        onTarget(TouchTarget(target.width, anchor.topGap + target.height, offX, offY))
+    LaunchedEffect(target, offX, offY, hidden) {
+        onTarget(if (hidden) TouchTarget(0.dp, 0.dp, 0.dp, 0.dp) else TouchTarget(target.width, anchor.topGap + target.height, offX, offY))
     }
+    val shown = animateFloatAsState(if (hidden) 0f else 1f, tween(if (hidden) 120 else 220), label = "shown")
 
     // Pegas lembut dengan sedikit pantulan, mirip island iPhone.
     val fluid = spring<Dp>(dampingRatio = 0.7f, stiffness = 320f)
@@ -388,13 +413,15 @@ fun Panon(
     }
     // Tahan pil: panel shortcut, dengan getar singkat sebagai tanda.
     val haptic = LocalHapticFeedback.current
+    val nudge = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
     val openShortcuts = {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         shortcuts.value = true
     }
 
     CompositionLocalProvider(LocalAmbient provides ambient) {
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
     // Bayangan di luar pil (tidak ikut terpotong bentuk pil) untuk kesan kedalaman.
     if (shadowOn) {
         Canvas(Modifier.fillMaxSize()) {
@@ -459,7 +486,10 @@ fun Panon(
                             enabled = showPanel && panel == PanelKind.Music,
                         ) { collapse() },
                 ) {
-                    Expanded(t, accent, synced, lineIndex, clock, active = mode == Mode.Expanded && panel == PanelKind.Music)
+                    Expanded(t, accent, synced, lineIndex, clock, active = mode == Mode.Expanded && panel == PanelKind.Music) {
+                        collapse()
+                        MediaHub.openPlayer(context)
+                    }
                 }
             }
             if (showPanel && panel != PanelKind.Music) {
@@ -490,11 +520,22 @@ fun Panon(
                     Modifier
                         .align(Alignment.TopCenter)
                         .size(scaled(sizeOf(Mode.Compact, anchor, lyricPill), idle, false))
-                        .graphicsLayer { alpha = compactAlpha.value }
+                        .graphicsLayer {
+                            alpha = compactAlpha.value
+                            translationX = nudge.value
+                        }
+                        .swipeGestures(
+                            onLeft = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); MediaHub.next() },
+                            onRight = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); MediaHub.previous() },
+                            nudge = nudge, scope = scope,
+                        )
                         .combinedClickable(
                             remember { MutableInteractionSource() }, indication = null,
                             onLongClick = openShortcuts,
-                        ) { expanded.value = true },
+                        ) { expanded.value = true }
+                        .semantics {
+                            contentDescription = "Sedang diputar: ${t.title}, ${t.artist}. Ketuk untuk membuka, geser untuk ganti lagu."
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Compact(t, accent, anchor.pillHeight * idle.sy, if (lyricPill) synced else null, lineIndex)
@@ -509,7 +550,8 @@ fun Panon(
                         .combinedClickable(
                             remember { MutableInteractionSource() }, indication = null,
                             onLongClick = openShortcuts,
-                        ) { expanded.value = true },
+                        ) { expanded.value = true }
+                        .semantics { contentDescription = "Timer berjalan, sisa ${countdown(s.left())}. Ketuk untuk kontrol." },
                 ) {
                     SessionPill(s, wall, anchor.pillHeight * idle.sy)
                 }
@@ -670,7 +712,8 @@ private fun QuickPanel(collapse: () -> Unit) {
 @Composable
 private fun RoundButton(bg: Color, kind: GlyphKind, tint: Color, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).clip(CircleShape).background(bg).clickable(onClick = onClick),
+        Modifier.size(48.dp).clip(CircleShape).background(bg).clickable(onClick = onClick)
+            .semantics { contentDescription = glyphLabel(kind) },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(16.dp)) { drawGlyph(kind, tint) }
@@ -680,7 +723,8 @@ private fun RoundButton(bg: Color, kind: GlyphKind, tint: Color, onClick: () -> 
 @Composable
 private fun RoundTextButton(text: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).clip(CircleShape).background(Chip).clickable(onClick = onClick),
+        Modifier.size(48.dp).clip(CircleShape).background(Chip).clickable(onClick = onClick)
+            .semantics { contentDescription = if (text == "+1") "Tambah satu menit" else text },
         contentAlignment = Alignment.Center,
     ) {
         BasicText(text, style = TextStyle(Color.White, 14.sp, FontWeight.SemiBold, fontFeatureSettings = "tnum"))
@@ -839,6 +883,52 @@ private fun PillContent(p: Pill, pillHeight: Dp) {
                 modifier = Modifier.fillMaxWidth().height(LyricPill.line).padding(horizontal = 6.dp),
             )
         }
+        is Pill.Battery -> Column(
+            Modifier.fillMaxSize().padding(
+                start = LyricPill.inset, end = LyricPill.inset, top = LyricPill.inset, bottom = LyricPill.bottom,
+            ),
+        ) {
+            val red = if (p.level <= 10) Color(0xFFFF453A) else Orange
+            Row(Modifier.fillMaxWidth().height(LyricPill.icon), verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(28.dp, 14.dp)) { drawBattery(red, p.level / 100f) }
+                Spacer(Modifier.weight(1f))
+                BasicText("Baterai lemah", style = TextStyle(red, 11.sp, FontWeight.Medium))
+            }
+            Spacer(Modifier.height(LyricPill.gap - 2.dp))
+            BasicText(
+                "Sisa ${p.level}% · colokkan pengisi daya",
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = TextStyle(Color.White, 13.sp, FontWeight.Medium, textAlign = TextAlign.Center),
+                modifier = Modifier.fillMaxWidth().height(LyricPill.line + 4.dp).padding(horizontal = 6.dp),
+            )
+        }
+        is Pill.Ringer -> {
+            val (label, color) = when (p.mode) {
+                AudioManager.RINGER_MODE_SILENT -> "Senyap" to Color(0xFFFF453A)
+                AudioManager.RINGER_MODE_VIBRATE -> "Getar" to Orange
+                else -> "Dering" to Color.White
+            }
+            val cap = pillHeight / 2
+            Row(
+                Modifier.fillMaxSize().padding(start = cap - 9.dp, end = 12.dp)
+                    .semantics { contentDescription = "Mode dering: $label" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Canvas(Modifier.size(18.dp)) {
+                    when (p.mode) {
+                        AudioManager.RINGER_MODE_VIBRATE -> drawVibrate(color)
+                        else -> {
+                            drawSystemIcon(SystemIcon.Bell, color)
+                            if (p.mode == AudioManager.RINGER_MODE_SILENT) {
+                                drawLine(color, Offset(size.width * 0.12f, size.height * 0.1f), Offset(size.width * 0.88f, size.height * 0.92f), size.width * 0.1f, StrokeCap.Round)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                BasicText(label, style = TextStyle(color, 13.sp, FontWeight.SemiBold))
+            }
+        }
         is Pill.Done -> Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 11.dp)) {
             val color = phaseColor(p.phase)
             Row(Modifier.fillMaxWidth().height(22.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -925,9 +1015,16 @@ private fun LyricLine(text: String, key: Int, style: TextStyle, modifier: Modifi
 }
 
 @Composable
-private fun Expanded(t: Track, accent: Color, lyrics: Lyrics?, index: Int?, clock: State<Long>, active: Boolean) {
+private fun Expanded(
+    t: Track, accent: Color, lyrics: Lyrics?, index: Int?, clock: State<Long>, active: Boolean, onOpen: () -> Unit,
+) {
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            // Cover + judul = satu area ketuk untuk membuka app player.
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Buka player", onClick = onOpen),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
             Artwork(t.art, accent, 52.dp, 14.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 BasicText(
@@ -938,6 +1035,7 @@ private fun Expanded(t: Track, accent: Color, lyrics: Lyrics?, index: Int?, cloc
                     t.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = TextStyle(Dim, 13.sp),
                 )
+            }
             }
             Bars(accent, t.playing && active, Modifier.size(22.dp, 16.dp))
         }
@@ -982,26 +1080,44 @@ private fun LyricBlock(lyrics: Lyrics, index: Int?) {
 private fun Progress(t: Track, clock: State<Long>, accent: Color, active: Boolean) {
     val duration = t.durationMs
     // Panel tersembunyi tidak membaca jam, jadi tidak ikut recompose 10×/detik.
-    val pos = if (active) t.positionNow(clock.value) else t.positionNow()
-    val frac = if (duration > 0) (pos.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val live = if (active) t.positionNow(clock.value) else t.positionNow()
+    // Saat diseret, bar mengikuti jari; lagu baru dipindah saat jari dilepas.
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val frac = drag ?: if (duration > 0) (live.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val pos = if (drag != null) (frac * duration).toLong() else live
     Row(verticalAlignment = Alignment.CenterVertically) {
-        BasicText(clockText(pos), style = TextStyle(Dim, 11.sp))
+        BasicText(clockText(pos), style = TextStyle(Dim, 11.sp, fontFeatureSettings = "tnum"))
         Box(
             Modifier
                 .weight(1f)
                 .padding(horizontal = 10.dp)
-                .height(18.dp)
+                .height(28.dp)
                 .pointerInput(duration) {
                     detectTapGestures { o ->
                         if (duration > 0) MediaHub.seekTo((o.x / size.width * duration).toLong())
                     }
-                },
+                }
+                .pointerInput(duration) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { o -> if (duration > 0) drag = (o.x / size.width).coerceIn(0f, 1f) },
+                        onDragEnd = {
+                            drag?.let { MediaHub.seekTo((it * duration).toLong()) }
+                            drag = null
+                        },
+                        onDragCancel = { drag = null },
+                    ) { change, amount ->
+                        change.consume()
+                        drag = ((drag ?: 0f) + amount / size.width).coerceIn(0f, 1f)
+                    }
+                }
+                .semantics { contentDescription = "Posisi lagu ${clockText(pos)} dari ${clockText(duration)}" },
             contentAlignment = Alignment.CenterStart,
         ) {
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color(0xFF2C2C30)))
-            Box(Modifier.fillMaxWidth(frac).height(4.dp).clip(CircleShape).background(accent))
+            val thick = if (drag != null) 6.dp else 4.dp
+            Box(Modifier.fillMaxWidth().height(thick).clip(CircleShape).background(Color(0xFF2C2C30)))
+            Box(Modifier.fillMaxWidth(frac).height(thick).clip(CircleShape).background(accent))
         }
-        BasicText("-" + clockText((duration - pos).coerceAtLeast(0)), style = TextStyle(Dim, 11.sp))
+        BasicText("-" + clockText((duration - pos).coerceAtLeast(0)), style = TextStyle(Dim, 11.sp, fontFeatureSettings = "tnum"))
     }
 }
 
@@ -1087,10 +1203,20 @@ private fun DrawScope.drawBars(color: Color, levels: List<Float>) {
 
 private enum class GlyphKind { Play, Pause, Next, Previous, Stop }
 
+/** Nama tombol ikon untuk TalkBack. */
+private fun glyphLabel(k: GlyphKind) = when (k) {
+    GlyphKind.Play -> "Putar"
+    GlyphKind.Pause -> "Jeda"
+    GlyphKind.Next -> "Berikutnya"
+    GlyphKind.Previous -> "Sebelumnya"
+    GlyphKind.Stop -> "Hentikan"
+}
+
 @Composable
 private fun Glyph(kind: GlyphKind, size: Dp, onClick: () -> Unit) {
     Box(
-        Modifier.size(size + 20.dp).clip(CircleShape).clickable(onClick = onClick),
+        Modifier.size(size + 20.dp).clip(CircleShape).clickable(onClick = onClick)
+            .semantics { contentDescription = glyphLabel(kind) },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(size)) { drawGlyph(kind) }
@@ -1241,5 +1367,63 @@ private fun DrawScope.drawSystemIcon(icon: SystemIcon, color: Color) {
             drawPath(bell, color, style = st)
             drawLine(color, Offset(w * 0.42f, h * 0.9f), Offset(w * 0.58f, h * 0.9f), st.width, StrokeCap.Round)
         }
+    }
+}
+/**
+ * Geser pada pil: kiri/kanan (geser ke bawah sengaja tidak dipakai: bentrok dengan tarik panel notifikasi sistem). Pil ikut bergeser sedikit mengikuti jari (maks. 24dp)
+ * lalu kembali dengan pegas, supaya terasa responsif. Ambang 36dp mencegah ketuk biasa terbaca geser.
+ */
+private fun Modifier.swipeGestures(
+    nudge: Animatable<Float, AnimationVector1D>,
+    scope: CoroutineScope,
+    onLeft: (() -> Unit)? = null,
+    onRight: (() -> Unit)? = null,
+    onDown: (() -> Unit)? = null,
+): Modifier = pointerInput(onLeft != null, onRight != null, onDown != null) {
+    var dx = 0f
+    var dy = 0f
+    val threshold = 36.dp.toPx()
+    val limit = 24.dp.toPx()
+    detectDragGestures(
+        onDragStart = { dx = 0f; dy = 0f },
+        onDragEnd = {
+            when {
+                abs(dx) > threshold && abs(dx) > abs(dy) -> if (dx < 0) onLeft?.invoke() else onRight?.invoke()
+                dy > threshold && dy > abs(dx) -> onDown?.invoke()
+            }
+            scope.launch { nudge.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = 500f)) }
+        },
+        onDragCancel = { scope.launch { nudge.animateTo(0f) } },
+    ) { change, amount ->
+        change.consume()
+        dx += amount.x
+        dy += amount.y
+        if (onLeft != null || onRight != null) scope.launch { nudge.snapTo((dx * 0.35f).coerceIn(-limit, limit)) }
+    }
+}
+/** Baterai: garis luar, ujung kutub, isi sesuai level. */
+private fun DrawScope.drawBattery(color: Color, level: Float) {
+    val w = size.width
+    val h = size.height
+    val st = 1.4.dp.toPx()
+    val body = Size(w * 0.88f, h)
+    drawRoundRect(color, Offset.Zero, body, CornerRadius(h * 0.28f), style = Stroke(st))
+    drawRoundRect(color, Offset(w * 0.9f, h * 0.3f), Size(w * 0.1f, h * 0.4f), CornerRadius(h * 0.1f))
+    val pad = st * 1.6f
+    drawRoundRect(
+        color, Offset(pad, pad), Size((body.width - pad * 2) * level.coerceIn(0.06f, 1f), h - pad * 2),
+        CornerRadius(h * 0.16f),
+    )
+}
+
+/** Getar: ponsel dengan dua gelombang di kiri dan kanan. */
+private fun DrawScope.drawVibrate(color: Color) {
+    val w = size.width
+    val h = size.height
+    val st = Stroke(w * 0.09f, cap = StrokeCap.Round)
+    drawRoundRect(color, Offset(w * 0.32f, h * 0.1f), Size(w * 0.36f, h * 0.8f), CornerRadius(w * 0.07f), style = st)
+    listOf(0.16f to 1f, 0.84f to -1f).forEach { (x, dir) ->
+        drawLine(color, Offset(w * x, h * 0.32f), Offset(w * x, h * 0.68f), st.width, StrokeCap.Round)
+        drawLine(color, Offset(w * (x - 0.1f * dir), h * 0.4f), Offset(w * (x - 0.1f * dir), h * 0.6f), st.width, StrokeCap.Round)
     }
 }

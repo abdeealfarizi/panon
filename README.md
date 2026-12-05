@@ -16,6 +16,9 @@ cukup dilihat sekilas. Tanpa root, tanpa iklan, tanpa telemetri.
 - **Timer dan sesi fokus**: ketuk Panon saat diam untuk mulai timer 5/10/25 menit atau sesi fokus
   (25 + 5 menit, 4 putaran). Pil menampilkan cincin progres dan sisa waktu; getar dan bunyi saat habis.
 - **Tampilan**: Aurora warna album yang mengalir, bayangan lembut di bawah pil (bisa dimatikan).
+- **Gestur**: ketuk untuk membuka, tahan untuk shortcut, geser kiri/kanan untuk ganti lagu, seret progress untuk seek.
+- **Pill tambahan**: baterai lemah (20% dan 10%), mode senyap/getar.
+- **Tahu diri**: bersembunyi saat HP landscape (video, game); opsi tampil di layar kunci.
 - **Shortcut**: tahan pil untuk senter, screenshot, kunci layar, notifikasi, dan sampai 4 app favorit.
 - **Ukuran dan posisi**: lebar, tinggi, geser horizontal/vertikal, terpisah untuk saat diam dan saat terbuka.
 - **Pengaturan**: saklar per pill, tampilkan lirik, lirik online, sembunyikan banner sistem, pulihkan otomatis.
@@ -35,6 +38,11 @@ adb shell pm grant dev.kreativa.panon android.permission.WRITE_SECURE_SETTINGS
 ```
 
 Isi notifikasi hanya ditampilkan di layar, tidak disimpan dan tidak dikirim. Saat layar terkunci, isi pesan disembunyikan.
+
+## Pasang dari APK
+Android 13+ membatasi izin aksesibilitas untuk app yang dipasang dari file. Setelah memasang:
+1. Pengaturan → Aplikasi → Panon → ⋮ → **Izinkan setelan terbatas**
+2. Aksesibilitas → Panon → aktifkan
 
 ## Lirik sendiri
 Taruh `Artis - Judul.lrc` di `Android/data/dev.kreativa.panon/files/lyrics/`.
