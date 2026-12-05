@@ -13,8 +13,11 @@ cukup dilihat sekilas. Tanpa root, tanpa iklan, tanpa telemetri.
 - **Lirik sinkron** dari file `.lrc` lokal atau [LRCLIB](https://lrclib.net).
 - **Aurora**: cahaya warna album di bawah pil.
 - **Pills**: notifikasi masuk (ketuk untuk membuka), mulai mengisi daya, perangkat audio tersambung.
-- **Preset**: Default, Stealth (hitam polos, paling hemat), Neon (tepi menyala warna album).
-- **Pengaturan**: saklar per pill, Aurora, lirik online, sembunyikan banner sistem, pulihkan otomatis.
+- **Timer dan sesi fokus**: ketuk Panon saat diam untuk mulai timer 5/10/25 menit atau sesi fokus
+  (25 + 5 menit, 4 putaran). Pil menampilkan cincin progres dan sisa waktu; getar dan bunyi saat habis.
+- **Tampilan**: Aurora warna album yang mengalir, bayangan lembut di bawah pil (bisa dimatikan).
+- **Ukuran dan posisi**: lebar, tinggi, geser horizontal/vertikal, terpisah untuk saat diam dan saat terbuka.
+- **Pengaturan**: saklar per pill, tampilkan lirik, lirik online, sembunyikan banner sistem, pulihkan otomatis.
 
 ## Izin
 | Izin | Untuk |

@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import dev.kreativa.panon.sessions.Phase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -22,6 +23,9 @@ sealed class Pill(val showMs: Long) {
     data class Charging(val level: Int) : Pill(3_000)
 
     data class Device(val name: String) : Pill(3_000)
+
+    /** Timer habis, atau pergantian fokus/istirahat. */
+    data class Done(val title: String, val text: String, val phase: Phase) : Pill(6_000)
 }
 
 object PillHub {

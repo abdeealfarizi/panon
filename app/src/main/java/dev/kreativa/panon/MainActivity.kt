@@ -16,37 +16,52 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
+import dev.kreativa.panon.sessions.Sessions
 import dev.kreativa.panon.settings.Prefs
-import dev.kreativa.panon.settings.Preset
+import dev.kreativa.panon.settings.Preview
 import dev.kreativa.panon.settings.SelfHeal
 import dev.kreativa.panon.settings.SystemBanner
+import kotlin.math.roundToInt
 
-/** Layar app: izin yang dibutuhkan, lalu pengaturan. */
+/** Layar app: izin yang dibutuhkan, lalu pengaturan yang dikelompokkan per topik. */
 class MainActivity : ComponentActivity() {
 
     private val overlayOn = mutableStateOf(false)
@@ -62,14 +77,19 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = scheme) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(
-                        Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        Modifier.safeDrawingPadding().verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
-                        Spacer(Modifier.height(16.dp))
-                        Text("Panon", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(24.dp))
                         Text(
-                            "Musik, lirik dan pemberitahuan di sekitar kamera. Tanpa iklan, tanpa telemetri.",
+                            "Panon", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                        Text(
+                            "Musik, lirik, timer dan pemberitahuan di sekitar kamera.",
                             style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                         Permissions(
                             overlayOn = overlayOn.value,
@@ -77,7 +97,10 @@ class MainActivity : ComponentActivity() {
                             openOverlay = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                             openMedia = { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                         )
-                        Appearance()
+                        AppearanceSettings()
+                        MusicSettings()
+                        TimerSettings()
+                        LayoutSettings()
                         PillSettings(
                             bannerCanChange = bannerCanChange.value,
                             bannerHidden = bannerHidden.value,
@@ -90,9 +113,8 @@ class MainActivity : ComponentActivity() {
                                 Toast.makeText(this@MainActivity, "Perintah ADB disalin", Toast.LENGTH_SHORT).show()
                             },
                         )
-                        LyricsSettings()
-                        if (bannerCanChange.value) RestoreSettings()
-                        Spacer(Modifier.height(24.dp))
+                        if (bannerCanChange.value) SystemSettings()
+                        Spacer(Modifier.height(32.dp))
                     }
                 }
             }
@@ -110,38 +132,63 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Judul grup di luar kartu + kartu berisi baris pengaturan. */
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            content()
-        }
+private fun Group(title: String, content: @Composable () -> Unit) {
+    Text(
+        title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 8.dp, top = 24.dp, bottom = 8.dp),
+    )
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(vertical = 4.dp)) { content() }
     }
 }
 
 @Composable
-private fun Toggle(title: String, body: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+private fun Divider() = HorizontalDivider(
+    Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+)
+
+@Composable
+private fun Hint(text: String, modifier: Modifier = Modifier) = Text(
+    text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier,
+)
+
+/** Seluruh baris bisa diketuk (bukan hanya saklarnya), minimal setinggi 56dp. */
+@Composable
+private fun ToggleRow(title: String, body: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .alpha(if (enabled) 1f else 0.45f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (body != null) Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (body != null) Hint(body)
         }
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
 @Composable
 private fun Permissions(overlayOn: Boolean, mediaOn: Boolean, openOverlay: () -> Unit, openMedia: () -> Unit) {
     if (overlayOn && mediaOn) return
-    Section("Izin") {
+    Group("Perlu izin") {
         PermissionRow(
-            "1. Tampilkan Panon",
+            "Tampilkan Panon",
             "Aksesibilitas → Panon → aktifkan. Hanya untuk menggambar di atas status bar; isi layar tidak dibaca.",
             overlayOn, openOverlay,
         )
+        Divider()
         PermissionRow(
-            "2. Baca musik dan notifikasi",
+            "Baca musik dan notifikasi",
             "Akses notifikasi → Panon → izinkan. Untuk lagu dari semua player dan pill notifikasi.",
             mediaOn, openMedia,
         )
@@ -150,41 +197,114 @@ private fun Permissions(overlayOn: Boolean, mediaOn: Boolean, openOverlay: () ->
 
 @Composable
 private fun PermissionRow(title: String, body: String, done: Boolean, onClick: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Text(
-                if (done) "✓ Aktif" else "Belum",
+                if (done) "Aktif" else "Belum aktif",
+                style = MaterialTheme.typography.labelLarge,
                 color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
             )
         }
-        Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Hint(body)
         if (!done) Button(onClick = onClick) { Text("Buka pengaturan") }
     }
 }
 
 @Composable
-private fun Appearance() {
-    val preset by Prefs.preset.collectAsState()
+private fun AppearanceSettings() {
     val aurora by Prefs.aurora.flow.collectAsState()
-    Section("Tampilan") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Preset.entries.forEach { p ->
-                FilterChip(selected = preset == p, onClick = { Prefs.setPreset(p) }, label = { Text(p.label) })
+    val shadow by Prefs.shadow.flow.collectAsState()
+    Group("Tampilan") {
+        ToggleRow("Aurora", "Cahaya warna album yang mengalir di dalam pil saat lagu diputar.", aurora) { Prefs.aurora.set(it) }
+        Divider()
+        ToggleRow("Bayangan", "Bayangan lembut di bawah pil supaya terlihat melayang.", shadow) { Prefs.shadow.set(it) }
+    }
+}
+
+@Composable
+private fun MusicSettings() {
+    val show by Prefs.showLyrics.flow.collectAsState()
+    val online by Prefs.lyricsOnline.flow.collectAsState()
+    Group("Musik") {
+        ToggleRow("Tampilkan lirik", "Baris lirik di pil dan tiga baris di panel saat lagu diputar.", show) { Prefs.showLyrics.set(it) }
+        Divider()
+        ToggleRow(
+            "Cari lirik online",
+            "Dari LRCLIB; hanya judul, artis, album dan durasi yang dikirim. Mati = hanya file .lrc di Android/data/dev.kreativa.panon/files/lyrics/.",
+            checked = online, enabled = show,
+        ) { Prefs.lyricsOnline.set(it) }
+    }
+}
+
+@Composable
+private fun TimerSettings() {
+    val session by Sessions.current.collectAsState()
+    Group("Timer dan fokus") {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Hint("Ketuk Panon saat diam untuk memulai cepat, atau mulai dari sini.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(5, 10, 25).forEach { m ->
+                    FilledTonalButton(onClick = { Sessions.startTimer(m) }, modifier = Modifier.weight(1f)) { Text("$m mnt") }
+                }
+            }
+            Button(onClick = { Sessions.startFocus() }, modifier = Modifier.fillMaxWidth()) {
+                Text("Mulai sesi fokus · 25 + 5 menit, 4 putaran")
+            }
+            if (session != null) {
+                TextButton(onClick = { Sessions.stop() }) { Text("Hentikan yang sedang berjalan") }
             }
         }
-        Text(
-            when (preset) {
-                Preset.Default -> "Hitam dengan warna album."
-                Preset.Stealth -> "Hitam polos dan putih. Paling hemat baterai."
-                Preset.Neon -> "Hitam dengan tepi yang menyala warna album."
-            },
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Toggle(
-            "Aurora", "Cahaya lembut warna album saat lagu diputar.",
-            checked = aurora && preset != Preset.Stealth, enabled = preset != Preset.Stealth,
-        ) { Prefs.aurora.set(it) }
+    }
+}
+
+/** Ukuran dan posisi, terpisah untuk saat diam dan saat terbuka. Tab Terbuka menampilkan panel sebagai pratinjau. */
+@Composable
+private fun LayoutSettings() {
+    var openTab by remember { mutableStateOf(false) }
+    DisposableEffect(openTab) {
+        Preview.open.value = openTab
+        onDispose { Preview.open.value = false }
+    }
+    Group("Ukuran dan posisi") {
+        Column(Modifier.padding(16.dp)) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("Saat diam", "Saat terbuka").forEachIndexed { i, label ->
+                    SegmentedButton(
+                        selected = openTab == (i == 1),
+                        onClick = { openTab = i == 1 },
+                        shape = SegmentedButtonDefaults.itemShape(i, 2),
+                    ) { Text(label) }
+                }
+            }
+            Hint(
+                if (openTab) "Panel terbuka tampil di atas layar sebagai pratinjau." else "Lihat pil di atas layar saat menggeser.",
+                Modifier.padding(top = 8.dp, bottom = 4.dp),
+            )
+            val (wPref, hPref, xPref, yPref) = if (openTab) Prefs.openLayout else Prefs.idleLayout
+            SliderRow("Lebar", wPref, percent = true)
+            SliderRow("Tinggi", hPref, percent = true)
+            SliderRow("Geser horizontal", xPref, percent = false)
+            SliderRow("Geser vertikal", yPref, percent = false)
+            TextButton(onClick = { (if (openTab) Prefs.openLayout else Prefs.idleLayout).forEach { it.reset() } }) {
+                Text("Kembalikan bawaan")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SliderRow(label: String, pref: Prefs.Num, percent: Boolean) {
+    val value by pref.flow.collectAsState()
+    Column(Modifier.padding(top = 8.dp)) {
+        Row {
+            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(
+                if (percent) "${(value * 100).roundToInt()}%" else "${value.roundToInt()} dp",
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(value = value, onValueChange = { pref.set(it) }, valueRange = pref.range)
     }
 }
 
@@ -198,50 +318,40 @@ private fun PillSettings(
     val notice by Prefs.pillNotice.flow.collectAsState()
     val charging by Prefs.pillCharging.flow.collectAsState()
     val device by Prefs.pillDevice.flow.collectAsState()
-    Section("Pills") {
-        Toggle("Notifikasi", "Isi pesan disembunyikan saat layar terkunci.", notice) { Prefs.pillNotice.set(it) }
-        Toggle("Mulai mengisi daya", null, charging) { Prefs.pillCharging.set(it) }
-        Toggle("Earbuds dan speaker tersambung", null, device) { Prefs.pillDevice.set(it) }
-        Toggle(
-            "Sembunyikan banner notifikasi sistem",
+    Group("Pemberitahuan") {
+        ToggleRow("Notifikasi", "Isi pesan disembunyikan saat layar terkunci.", notice) { Prefs.pillNotice.set(it) }
+        Divider()
+        ToggleRow("Mulai mengisi daya", null, charging) { Prefs.pillCharging.set(it) }
+        Divider()
+        ToggleRow("Earbuds dan speaker tersambung", null, device) { Prefs.pillDevice.set(it) }
+        Divider()
+        ToggleRow(
+            "Sembunyikan banner sistem",
             "Supaya notifikasi tidak muncul dua kali. Notifikasi tetap masuk ke panel notifikasi.",
             checked = bannerHidden, enabled = bannerCanChange, onChange = onBanner,
         )
         if (!bannerCanChange) {
-            Text(
-                "Butuh izin sekali lewat ADB dari komputer:",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(SystemBanner.GRANT_COMMAND, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-            OutlinedButton(onClick = copyGrant) { Text("Salin perintah") }
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Hint("Butuh izin sekali lewat ADB dari komputer:")
+                Text(SystemBanner.GRANT_COMMAND, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                TextButton(onClick = copyGrant) { Text("Salin perintah") }
+            }
         }
     }
 }
 
 @Composable
-private fun RestoreSettings() {
+private fun SystemSettings() {
     val restore by Prefs.autoRestore.flow.collectAsState()
     val ctx = LocalContext.current
-    Section("Sistem") {
-        Toggle(
+    Group("Sistem") {
+        ToggleRow(
             "Pulihkan otomatis",
-            "Nyalakan Panon lagi kalau sistem mematikannya (force stop, bersihkan RAM). Matikan ini kalau ingin menonaktifkan Panon lewat Aksesibilitas.",
+            "Nyalakan Panon lagi kalau sistem mematikannya. Matikan ini dulu kalau ingin menonaktifkan Panon lewat Aksesibilitas.",
             restore,
         ) {
             Prefs.autoRestore.set(it)
             if (it) SelfHeal.ensureOverlay(ctx)
         }
-    }
-}
-
-@Composable
-private fun LyricsSettings() {
-    val online by Prefs.lyricsOnline.flow.collectAsState()
-    Section("Lirik") {
-        Toggle(
-            "Cari lirik online (LRCLIB)",
-            "Hanya judul, artis, album dan durasi yang dikirim. Mati = hanya file .lrc di Android/data/dev.kreativa.panon/files/lyrics/.",
-            online,
-        ) { Prefs.lyricsOnline.set(it) }
     }
 }

@@ -5,17 +5,6 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-enum class Preset(val label: String) {
-    /** Hitam dengan Aurora warna album. */
-    Default("Default"),
-
-    /** Hitam polos: tanpa Aurora, visualizer putih. Paling hemat baterai. */
-    Stealth("Stealth"),
-
-    /** Hitam dengan tepi yang menyala warna album. */
-    Neon("Neon"),
-}
-
 /**
  * Pengaturan Panon. Disimpan di SharedPreferences dan berlaku langsung:
  * layar Pengaturan dan Panon berjalan di proses yang sama, jadi cukup lewat StateFlow.
@@ -23,14 +12,40 @@ enum class Preset(val label: String) {
 object Prefs {
     private lateinit var sp: SharedPreferences
 
-    class Flag internal constructor(val key: String, private val default: Boolean) {
+    abstract class Pref<T>(val key: String, val default: T) {
         internal val state = MutableStateFlow(default)
-        val flow: StateFlow<Boolean> get() = state
-        val value: Boolean get() = state.value
-        internal fun load() { state.value = sp.getBoolean(key, default) }
-        fun set(v: Boolean) {
+        val flow: StateFlow<T> get() = state
+        val value: T get() = state.value
+        internal abstract fun load()
+        abstract fun set(v: T)
+        fun reset() = set(default)
+    }
+
+    class Flag internal constructor(key: String, default: Boolean) : Pref<Boolean>(key, default) {
+        override fun load() { state.value = sp.getBoolean(key, default) }
+        override fun set(v: Boolean) {
             state.value = v
             sp.edit().putBoolean(key, v).apply()
+        }
+    }
+
+    /** Angka dengan batas; nilai di luar batas dipotong. */
+    class Num internal constructor(key: String, default: Float, val range: ClosedFloatingPointRange<Float>) :
+        Pref<Float>(key, default) {
+        override fun load() { state.value = sp.getFloat(key, default).coerceIn(range) }
+        override fun set(v: Float) {
+            val c = v.coerceIn(range)
+            state.value = c
+            sp.edit().putFloat(key, c).apply()
+        }
+    }
+
+    class Choice<E : Enum<E>> internal constructor(key: String, default: E, private val all: Array<E>) :
+        Pref<E>(key, default) {
+        override fun load() { state.value = all.firstOrNull { it.name == sp.getString(key, null) } ?: default }
+        override fun set(v: E) {
+            state.value = v
+            sp.edit().putString(key, v.name).apply()
         }
     }
 
@@ -41,13 +56,21 @@ object Prefs {
     val pillDevice = Flag("pill_device", true)
     val autoRestore = Flag("auto_restore", true)
 
-    private val _preset = MutableStateFlow(Preset.Default)
-    val preset: StateFlow<Preset> = _preset
+    val showLyrics = Flag("show_lyrics", true)
+    val shadow = Flag("shadow", true)
 
-    fun setPreset(p: Preset) {
-        _preset.value = p
-        sp.edit().putString("preset", p.name).apply()
-    }
+    // Skala ukuran (1 = bawaan) dan geser posisi (dp), terpisah untuk saat diam dan saat terbuka.
+    val idleWidth = Num("idle_w", 1f, 0.7f..1.6f)
+    val idleHeight = Num("idle_h", 1f, 0.85f..1.4f)
+    val idleX = Num("idle_x", 0f, -60f..60f)
+    val idleY = Num("idle_y", 0f, 0f..40f)
+    val openWidth = Num("open_w", 1f, 0.85f..1.05f)
+    val openHeight = Num("open_h", 1f, 0.9f..1.3f)
+    val openX = Num("open_x", 0f, -40f..40f)
+    val openY = Num("open_y", 0f, 0f..60f)
+
+    val idleLayout get() = listOf(idleWidth, idleHeight, idleX, idleY)
+    val openLayout get() = listOf(openWidth, openHeight, openX, openY)
 
     @Volatile
     private var loaded = false
@@ -57,9 +80,14 @@ object Prefs {
         synchronized(this) {
             if (loaded) return
             sp = context.applicationContext.getSharedPreferences("panon", Context.MODE_PRIVATE)
-            listOf(lyricsOnline, aurora, pillNotice, pillCharging, pillDevice, autoRestore).forEach { it.load() }
-            _preset.value = runCatching { Preset.valueOf(sp.getString("preset", null) ?: "") }.getOrDefault(Preset.Default)
+            (listOf(lyricsOnline, aurora, pillNotice, pillCharging, pillDevice, autoRestore, showLyrics, shadow) +
+                idleLayout + openLayout).forEach { it.load() }
             loaded = true
         }
     }
+}
+
+/** Layar Pengaturan meminta Panon menampilkan panel terbuka (tanpa isi) sebagai pratinjau. */
+object Preview {
+    val open = MutableStateFlow(false)
 }

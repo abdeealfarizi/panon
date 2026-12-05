@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -41,7 +42,8 @@ object LyricsHub {
         val cacheDir = File(app.filesDir, "lyrics-cache").apply { mkdirs() }
 
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            MediaHub.track
+            // Lirik dimatikan = tidak dicari sama sekali (juga tidak ke jaringan).
+            combine(MediaHub.track, Prefs.showLyrics.flow) { t, on -> t.takeIf { on } }
                 .map { t ->
                     t?.let {
                         val (title, artist) = Lrclib.clean(it.title, it.artist)

@@ -1,4 +1,4 @@
-package dev.kreativa.panon.overlay
+﻿package dev.kreativa.panon.overlay
 
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
@@ -19,7 +19,8 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.kreativa.panon.lyrics.LyricsHub
 import dev.kreativa.panon.pills.SystemPills
-import dev.kreativa.panon.ui.PanelSize
+import dev.kreativa.panon.sessions.Sessions
+import dev.kreativa.panon.ui.DrawHeight
 import dev.kreativa.panon.ui.Panon
 
 /**
@@ -43,6 +44,7 @@ class PanonService : AccessibilityService() {
 
     override fun onServiceConnected() {
         LyricsHub.start(this)
+        Sessions.start(this)
         systemPills.start()
         show()
     }
@@ -87,9 +89,12 @@ class PanonService : AccessibilityService() {
         val anchor = Anchor.from(this, wm)
 
         // Jendela gambar: tetap.
-        val drawW = (PanelSize.width + 16.dp).px()
-        val drawH = (anchor.topGap + PanelSize.height + 12.dp).px()
-        val drawLp = params(drawW, drawH, anchor.offsetX, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, "Panon")
+        // Selebar layar dan setinggi panel terbesar + geser terjauh; posisi kamera dan geser diatur di dalam Compose.
+        val screenW = resources.displayMetrics.widthPixels
+        val drawLp = params(
+            WindowManager.LayoutParams.MATCH_PARENT, DrawHeight.px(), 0,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, "Panon",
+        )
         val drawHost = FrameLayout(this).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
@@ -102,20 +107,26 @@ class PanonService : AccessibilityService() {
         )
 
         val compose = ComposeView(this)
+        // Jendela gambar mulai di x=0, y=0 layar; jendela sentuh berpusat dengan geser x/y.
         val touch = TouchProxy(
             this,
             target = compose,
-            dx = { (drawLp.width - touchLp.width) / 2f },
+            dx = { (screenW - touchLp.width) / 2f + touchLp.x },
+            dy = { touchLp.y.toFloat() },
             onOutside = { expanded.value = false },
         )
 
         compose.setContent {
-            Panon(anchor = anchor, expanded = expanded) { size ->
-                val w = size.width.px()
-                val h = (anchor.topGap + size.height).px()
-                if (touchLp.width != w || touchLp.height != h) {
+            Panon(anchor = anchor, expanded = expanded) { t ->
+                val w = t.width.px()
+                val h = t.height.px()
+                val x = anchor.offsetX + t.x.px()
+                val y = t.y.px()
+                if (touchLp.width != w || touchLp.height != h || touchLp.x != x || touchLp.y != y) {
                     touchLp.width = w
                     touchLp.height = h
+                    touchLp.x = x
+                    touchLp.y = y
                     if (touch.isAttachedToWindow) wm.updateViewLayout(touch, touchLp)
                 }
             }
@@ -135,6 +146,7 @@ private class TouchProxy(
     context: Context,
     private val target: View,
     private val dx: () -> Float,
+    private val dy: () -> Float,
     private val onOutside: () -> Unit,
 ) : View(context) {
     @SuppressLint("ClickableViewAccessibility")
@@ -144,7 +156,7 @@ private class TouchProxy(
             return true
         }
         val copy = MotionEvent.obtain(ev)
-        copy.offsetLocation(dx(), 0f)
+        copy.offsetLocation(dx(), dy())
         target.dispatchTouchEvent(copy)
         copy.recycle()
         return true

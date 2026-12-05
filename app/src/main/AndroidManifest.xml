@@ -5,6 +5,8 @@
     <!-- Hanya untuk mengambil lirik dari LRCLIB -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Getar saat timer habis -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Opsional, hanya lewat ADB: untuk menyembunyikan banner notifikasi sistem -->
     <uses-permission
