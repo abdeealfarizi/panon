@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+
+# Screenshot dan rekaman layar uji coba dari HP (berisi tampilan layar pribadi)
+/*.png
+/*.mp4

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Panon</string>
+    <string name="panon_accessibility_description">Panon memakai izin ini hanya untuk menggambar Panon di sekitar kamera, di atas status bar. Panon tidak membaca isi layar dan tidak mengirim data apa pun.</string>
+</resources>
