@@ -1,4 +1,4 @@
-﻿package dev.kreativa.panon.overlay
+package dev.kreativa.panon.overlay
 
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
@@ -20,6 +20,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.kreativa.panon.lyrics.LyricsHub
 import dev.kreativa.panon.pills.SystemPills
 import dev.kreativa.panon.sessions.Sessions
+import dev.kreativa.panon.shortcuts.Shortcuts
 import dev.kreativa.panon.ui.DrawHeight
 import dev.kreativa.panon.ui.Panon
 
@@ -37,6 +38,7 @@ class PanonService : AccessibilityService() {
 
     private val owner = OverlayOwner()
     private val expanded = mutableStateOf(false)
+    private val shortcuts = mutableStateOf(false)
     private var drawRoot: View? = null
     private var touchRoot: View? = null
 
@@ -45,6 +47,7 @@ class PanonService : AccessibilityService() {
     override fun onServiceConnected() {
         LyricsHub.start(this)
         Sessions.start(this)
+        Shortcuts.attach(this)
         systemPills.start()
         show()
     }
@@ -53,6 +56,7 @@ class PanonService : AccessibilityService() {
 
     override fun onDestroy() {
         systemPills.stop()
+        Shortcuts.detach()
         val wm = getSystemService(WindowManager::class.java)
         listOfNotNull(touchRoot, drawRoot).forEach { runCatching { wm.removeView(it) } }
         touchRoot = null
@@ -113,11 +117,14 @@ class PanonService : AccessibilityService() {
             target = compose,
             dx = { (screenW - touchLp.width) / 2f + touchLp.x },
             dy = { touchLp.y.toFloat() },
-            onOutside = { expanded.value = false },
+            onOutside = {
+                expanded.value = false
+                shortcuts.value = false
+            },
         )
 
         compose.setContent {
-            Panon(anchor = anchor, expanded = expanded) { t ->
+            Panon(anchor = anchor, expanded = expanded, shortcuts = shortcuts) { t ->
                 val w = t.width.px()
                 val h = t.height.px()
                 val x = anchor.offsetX + t.x.px()

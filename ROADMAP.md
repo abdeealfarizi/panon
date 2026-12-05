@@ -7,11 +7,11 @@
 - [x] Pengaturan: saklar pill, Aurora, lirik online, sembunyikan banner sistem, pulihkan otomatis
 - [x] Ukuran dan posisi (diam/terbuka) dengan pratinjau langsung, bayangan, saklar tampilkan lirik, Aurora yang mengalir
 - [x] Timer dan sesi fokus: panel cepat, pil berjalan, jeda, +1 menit, lewati, getar + bunyi saat habis
+- [x] Shortcut: tahan pil untuk senter, screenshot, kunci layar, notifikasi, dan 4 app favorit
 
 ## Sedang dikerjakan
 _(kosong)_
 
 ## Berikutnya
-1. [ ] **Shortcut**: tahan pil untuk senter, screenshot, atau app favorit
-2. [ ] **Hemat baterai**: animasi 30 fps, berhenti total saat layar mati
-3. [ ] **Rilis pertama**: kunci rilis sendiri, ikon baru, GitHub Release
+1. [ ] **Hemat baterai**: animasi 30 fps, berhenti total saat layar mati
+2. [ ] **Rilis pertama**: kunci rilis sendiri, ikon baru, GitHub Release

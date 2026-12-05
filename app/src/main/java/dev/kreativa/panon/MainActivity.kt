@@ -55,6 +55,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import dev.kreativa.panon.sessions.Sessions
+import dev.kreativa.panon.shortcuts.Shortcuts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import dev.kreativa.panon.settings.Prefs
 import dev.kreativa.panon.settings.Preview
 import dev.kreativa.panon.settings.SelfHeal
@@ -100,6 +113,7 @@ class MainActivity : ComponentActivity() {
                         AppearanceSettings()
                         MusicSettings()
                         TimerSettings()
+                        ShortcutSettings()
                         LayoutSettings()
                         PillSettings(
                             bannerCanChange = bannerCanChange.value,
@@ -255,6 +269,74 @@ private fun TimerSettings() {
                 TextButton(onClick = { Sessions.stop() }) { Text("Hentikan yang sedang berjalan") }
             }
         }
+    }
+}
+
+/** App favorit untuk panel shortcut (tahan pil). Maksimal 4. */
+@Composable
+private fun ShortcutSettings() {
+    val ctx = LocalContext.current
+    val favorites by Shortcuts.favorites.collectAsState()
+    var picking by remember { mutableStateOf(false) }
+
+    fun save(pkgs: List<String>) {
+        Prefs.favoriteApps.set(pkgs.joinToString(","))
+        Shortcuts.reloadFavorites(ctx)
+    }
+
+    Group("Shortcut") {
+        Hint(
+            "Tahan pil Panon untuk membuka senter, screenshot, kunci layar, notifikasi, dan app favorit.",
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+        )
+        favorites.forEach { app ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                app.icon?.let {
+                    Image(it.asImageBitmap(), null, Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)))
+                }
+                Text(app.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                TextButton(onClick = { save(Shortcuts.favoritePackages() - app.pkg) }) { Text("Hapus") }
+            }
+        }
+        TextButton(
+            onClick = { picking = true },
+            enabled = favorites.size < 4,
+            modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+        ) { Text(if (favorites.size < 4) "Tambah app favorit" else "Sudah 4 app (maksimal)") }
+    }
+
+    if (picking) {
+        var apps by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+        LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { Shortcuts.launchableApps(ctx) } }
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = { TextButton(onClick = { picking = false }) { Text("Tutup") } },
+            title = { Text("Pilih app") },
+            text = {
+                val list = apps
+                if (list == null) {
+                    Text("Memuat daftar app…")
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(list.filter { it.first !in Shortcuts.favoritePackages() }, key = { it.first }) { (pkg, label) ->
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable {
+                                        save(Shortcuts.favoritePackages() + pkg)
+                                        picking = false
+                                    }
+                                    .padding(vertical = 14.dp),
+                            )
+                        }
+                    }
+                }
+            },
+        )
     }
 }
 

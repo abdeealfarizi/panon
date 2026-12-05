@@ -40,6 +40,14 @@ object Prefs {
         }
     }
 
+    class Text internal constructor(key: String, default: String) : Pref<String>(key, default) {
+        override fun load() { state.value = sp.getString(key, default) ?: default }
+        override fun set(v: String) {
+            state.value = v
+            sp.edit().putString(key, v).apply()
+        }
+    }
+
     class Choice<E : Enum<E>> internal constructor(key: String, default: E, private val all: Array<E>) :
         Pref<E>(key, default) {
         override fun load() { state.value = all.firstOrNull { it.name == sp.getString(key, null) } ?: default }
@@ -55,6 +63,9 @@ object Prefs {
     val pillCharging = Flag("pill_charging", true)
     val pillDevice = Flag("pill_device", true)
     val autoRestore = Flag("auto_restore", true)
+
+    /** Paket app favorit untuk panel shortcut, dipisah koma (maks. 4). */
+    val favoriteApps = Text("favorite_apps", "")
 
     val showLyrics = Flag("show_lyrics", true)
     val shadow = Flag("shadow", true)
@@ -80,7 +91,7 @@ object Prefs {
         synchronized(this) {
             if (loaded) return
             sp = context.applicationContext.getSharedPreferences("panon", Context.MODE_PRIVATE)
-            (listOf(lyricsOnline, aurora, pillNotice, pillCharging, pillDevice, autoRestore, showLyrics, shadow) +
+            (listOf(lyricsOnline, aurora, pillNotice, pillCharging, pillDevice, autoRestore, showLyrics, shadow, favoriteApps) +
                 idleLayout + openLayout).forEach { it.load() }
             loaded = true
         }

@@ -15,6 +15,13 @@ import dev.kreativa.panon.pills.PillHub
 import dev.kreativa.panon.sessions.Phase
 import dev.kreativa.panon.sessions.Session
 import dev.kreativa.panon.sessions.Sessions
+import dev.kreativa.panon.shortcuts.Action
+import dev.kreativa.panon.shortcuts.FavoriteApp
+import dev.kreativa.panon.shortcuts.Shortcuts
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.StrokeCap
 import dev.kreativa.panon.settings.Preview
 import androidx.compose.ui.draw.drawBehind
@@ -107,7 +114,7 @@ import kotlin.math.sin
 private enum class Mode { Idle, Compact, Session, Pill, Expanded }
 
 /** Isi panel terbuka: musik, sesi timer/fokus yang berjalan, atau panel cepat untuk memulai sesi. */
-private enum class PanelKind { Music, Session, Quick }
+private enum class PanelKind { Music, Session, Quick, Shortcuts }
 
 private val Fallback = Color(0xFF0A84FF)
 private val Dim = Color(0xFF9A9AA0)
@@ -141,6 +148,7 @@ private fun panelSize(kind: PanelKind, lyrics: Boolean): DpSize = when (kind) {
     PanelKind.Music -> if (lyrics) PanelSize else DpSize(PanelSize.width, 160.dp)
     PanelKind.Session -> DpSize(PanelSize.width, 172.dp)
     PanelKind.Quick -> DpSize(PanelSize.width, 172.dp)
+    PanelKind.Shortcuts -> DpSize(PanelSize.width, if (Shortcuts.favorites.value.isEmpty()) 136.dp else 178.dp)
 }
 
 private fun pillSize(p: Pill, anchor: Anchor): DpSize = when (p) {
@@ -223,21 +231,29 @@ private fun countdown(ms: Long): String {
  * bukan layout dan bukan ukuran jendela, jadi tiap frame cukup digambar ulang.
  * onTarget: area sentuh tujuan untuk jendela sentuh.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Panon(anchor: Anchor, expanded: MutableState<Boolean>, onTarget: (TouchTarget) -> Unit) {
+fun Panon(
+    anchor: Anchor,
+    expanded: MutableState<Boolean>,
+    shortcuts: MutableState<Boolean>,
+    onTarget: (TouchTarget) -> Unit,
+) {
+    val favorites by Shortcuts.favorites.collectAsState()
     val track by MediaHub.track.collectAsState()
     val lyrics by LyricsHub.lyrics.collectAsState()
     val pill by PillHub.current.collectAsState()
     val session by Sessions.current.collectAsState()
     val previewOpen by Preview.open.collectAsState()
     val mode = when {
-        previewOpen || expanded.value -> Mode.Expanded
+        previewOpen || expanded.value || shortcuts.value -> Mode.Expanded
         pill != null -> Mode.Pill
         session != null -> Mode.Session
         track == null -> Mode.Idle
         else -> Mode.Compact
     }
     val panel = when {
+        shortcuts.value && !previewOpen -> PanelKind.Shortcuts
         session != null -> PanelKind.Session
         track != null -> PanelKind.Music
         else -> PanelKind.Quick
@@ -247,13 +263,17 @@ fun Panon(anchor: Anchor, expanded: MutableState<Boolean>, onTarget: (TouchTarge
     LaunchedEffect(pill) {
         if (pill != null) lastPill = pill
         // Timer habis / ganti fokus-istirahat harus terlihat: tutup panel yang sedang terbuka.
-        if (pill is Pill.Done && !Preview.open.value) expanded.value = false
+        if (pill is Pill.Done && !Preview.open.value) {
+            expanded.value = false
+            shortcuts.value = false
+        }
     }
     val shownPill = pill ?: lastPill
     LaunchedEffect(mode, previewOpen, panel) {
         if (mode == Mode.Expanded && !previewOpen) {
             delay(if (panel == PanelKind.Music) 8_000 else 12_000)
             expanded.value = false
+            shortcuts.value = false
         }
     }
 
@@ -336,7 +356,16 @@ fun Panon(anchor: Anchor, expanded: MutableState<Boolean>, onTarget: (TouchTarge
     val accent = albumColor
     val aurora = t?.palette?.map { Color(it) }.orEmpty().ifEmpty { listOf(albumColor) }
     val anchorX = anchor.offsetX.toFloat()
-    val collapse = { expanded.value = false }
+    val collapse = {
+        expanded.value = false
+        shortcuts.value = false
+    }
+    // Tahan pil: panel shortcut, dengan getar singkat sebagai tanda.
+    val haptic = LocalHapticFeedback.current
+    val openShortcuts = {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        shortcuts.value = true
+    }
 
     Box(Modifier.fillMaxSize()) {
     // Bayangan di luar pil (tidak ikut terpotong bentuk pil) untuk kesan kedalaman.
@@ -377,7 +406,10 @@ fun Panon(anchor: Anchor, expanded: MutableState<Boolean>, onTarget: (TouchTarge
                     Modifier
                         .align(Alignment.TopCenter)
                         .size(target)
-                        .clickable(remember { MutableInteractionSource() }, indication = null) { expanded.value = true },
+                        .combinedClickable(
+                            remember { MutableInteractionSource() }, indication = null,
+                            onLongClick = openShortcuts,
+                        ) { expanded.value = true },
                 )
             }
 
@@ -417,7 +449,11 @@ fun Panon(anchor: Anchor, expanded: MutableState<Boolean>, onTarget: (TouchTarge
                         }
                         .clickable(remember { MutableInteractionSource() }, indication = null) { collapse() },
                 ) {
-                    if (panel == PanelKind.Session && s != null) SessionPanel(s, wall, collapse) else QuickPanel(collapse)
+                    when {
+                        panel == PanelKind.Shortcuts -> ShortcutsPanel(favorites, collapse)
+                        panel == PanelKind.Session && s != null -> SessionPanel(s, wall, collapse)
+                        else -> QuickPanel(collapse)
+                    }
                 }
             }
             // Pil ringkas di ATAS panel: Compose memberi sentuhan ke lapisan teratas,
@@ -428,9 +464,10 @@ fun Panon(anchor: Anchor, expanded: MutableState<Boolean>, onTarget: (TouchTarge
                         .align(Alignment.TopCenter)
                         .size(scaled(sizeOf(Mode.Compact, anchor, lyricPill), idle, false))
                         .graphicsLayer { alpha = compactAlpha.value }
-                        .clickable(remember { MutableInteractionSource() }, indication = null) {
-                            expanded.value = true
-                        },
+                        .combinedClickable(
+                            remember { MutableInteractionSource() }, indication = null,
+                            onLongClick = openShortcuts,
+                        ) { expanded.value = true },
                     contentAlignment = Alignment.Center,
                 ) {
                     Compact(t, accent, anchor.pillHeight * idle.sy, if (lyricPill) synced else null, lineIndex)
@@ -442,9 +479,10 @@ fun Panon(anchor: Anchor, expanded: MutableState<Boolean>, onTarget: (TouchTarge
                         .align(Alignment.TopCenter)
                         .size(scaled(sizeOf(Mode.Session, anchor, false), idle, false))
                         .graphicsLayer { alpha = sessionAlpha.value }
-                        .clickable(remember { MutableInteractionSource() }, indication = null) {
-                            expanded.value = true
-                        },
+                        .combinedClickable(
+                            remember { MutableInteractionSource() }, indication = null,
+                            onLongClick = openShortcuts,
+                        ) { expanded.value = true },
                 ) {
                     SessionPill(s, wall, anchor.pillHeight * idle.sy)
                 }
@@ -1066,6 +1104,126 @@ private fun DrawScope.drawGlyph(kind: GlyphKind, white: Color = Color.White) {
                 moveTo(w * 0.92f, h * 0.12f); lineTo(w * 0.28f, h * 0.5f); lineTo(w * 0.92f, h * 0.88f); close()
             }, white)
             drawRect(white, Offset(w * 0.1f, h * 0.12f), Size(w * 0.14f, h * 0.76f))
+        }
+    }
+}
+
+/**
+ * Panel shortcut (tahan pil): empat aksi sistem dan sampai empat app favorit.
+ * Semua target sentuh 48dp, ikon vektor dengan label di bawahnya.
+ */
+@Composable
+private fun ShortcutsPanel(favorites: List<FavoriteApp>, collapse: () -> Unit) {
+    val torchOn by Shortcuts.torchOn.collectAsState()
+    fun act(a: Action) {
+        // Senter tetap membiarkan panel terbuka supaya statusnya terlihat; aksi lain menutup panel.
+        if (a != Action.Flashlight) collapse()
+        Shortcuts.run(a)
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (Shortcuts.hasTorch) {
+                ActionTile("Senter", SystemIcon.Torch, active = torchOn) { act(Action.Flashlight) }
+            }
+            ActionTile("Screenshot", SystemIcon.Screenshot) { act(Action.Screenshot) }
+            ActionTile("Kunci", SystemIcon.Lock) { act(Action.Lock) }
+            ActionTile("Notifikasi", SystemIcon.Bell) { act(Action.Notifications) }
+        }
+        Spacer(Modifier.height(12.dp))
+        if (favorites.isEmpty()) {
+            BasicText(
+                "Tambah app favorit di Pengaturan Panon.",
+                style = TextStyle(Dim, 12.sp, textAlign = TextAlign.Center),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                favorites.take(4).forEach { app ->
+                    Column(
+                        Modifier.width(64.dp).clip(RoundedCornerShape(14.dp)).clickable { act(Action.App(app.pkg)) }
+                            .padding(vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Artwork(app.icon, Chip, 40.dp, 12.dp)
+                        BasicText(
+                            app.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(Dim, 11.sp, textAlign = TextAlign.Center),
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        )
+                    }
+                }
+                repeat(4 - favorites.size.coerceAtMost(4)) { Spacer(Modifier.width(64.dp)) }
+            }
+        }
+    }
+}
+
+private enum class SystemIcon { Torch, Screenshot, Lock, Bell }
+
+@Composable
+private fun ActionTile(label: String, icon: SystemIcon, active: Boolean = false, onClick: () -> Unit) {
+    val bg = if (active) Color(0xFFFFD60A) else Chip
+    val fg = if (active) Color.Black else Color.White
+    Column(
+        Modifier.width(64.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(20.dp)) { drawSystemIcon(icon, fg) }
+        }
+        BasicText(
+            label, maxLines = 1,
+            style = TextStyle(Dim, 11.sp, textAlign = TextAlign.Center),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        )
+    }
+}
+
+/** Ikon garis 1.8dp ujung bulat, satu gaya dengan ikon fase. */
+private fun DrawScope.drawSystemIcon(icon: SystemIcon, color: Color) {
+    val w = size.width
+    val h = size.height
+    val st = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    when (icon) {
+        SystemIcon.Torch -> {
+            val head = Path().apply {
+                moveTo(w * 0.22f, h * 0.06f); lineTo(w * 0.78f, h * 0.06f); lineTo(w * 0.78f, h * 0.2f)
+                lineTo(w * 0.64f, h * 0.4f); lineTo(w * 0.36f, h * 0.4f); lineTo(w * 0.22f, h * 0.2f); close()
+            }
+            drawPath(head, color, style = st)
+            drawRoundRect(color, Offset(w * 0.36f, h * 0.4f), Size(w * 0.28f, h * 0.54f), CornerRadius(w * 0.06f), style = st)
+            drawLine(color, Offset(w * 0.5f, h * 0.55f), Offset(w * 0.5f, h * 0.66f), st.width, StrokeCap.Round)
+        }
+        SystemIcon.Screenshot -> {
+            val l = w * 0.3f
+            listOf(
+                Triple(Offset(w * 0.08f, h * 0.08f), 1f, 1f), Triple(Offset(w * 0.92f, h * 0.08f), -1f, 1f),
+                Triple(Offset(w * 0.08f, h * 0.92f), 1f, -1f), Triple(Offset(w * 0.92f, h * 0.92f), -1f, -1f),
+            ).forEach { (p, dx, dy) ->
+                drawLine(color, p, Offset(p.x + l * dx, p.y), st.width, StrokeCap.Round)
+                drawLine(color, p, Offset(p.x, p.y + l * dy), st.width, StrokeCap.Round)
+            }
+            drawCircle(color, w * 0.12f, Offset(w / 2, h / 2), style = st)
+        }
+        SystemIcon.Lock -> {
+            drawArc(color, 180f, 180f, false, Offset(w * 0.28f, h * 0.06f), Size(w * 0.44f, h * 0.5f), style = st)
+            drawLine(color, Offset(w * 0.28f, h * 0.31f), Offset(w * 0.28f, h * 0.44f), st.width, StrokeCap.Round)
+            drawLine(color, Offset(w * 0.72f, h * 0.31f), Offset(w * 0.72f, h * 0.44f), st.width, StrokeCap.Round)
+            drawRoundRect(color, Offset(w * 0.16f, h * 0.44f), Size(w * 0.68f, h * 0.5f), CornerRadius(w * 0.1f), style = st)
+            drawCircle(color, w * 0.05f, Offset(w / 2, h * 0.68f))
+        }
+        SystemIcon.Bell -> {
+            val bell = Path().apply {
+                moveTo(w * 0.14f, h * 0.76f)
+                lineTo(w * 0.86f, h * 0.76f)
+                quadraticTo(w * 0.76f, h * 0.64f, w * 0.76f, h * 0.48f)
+                quadraticTo(w * 0.76f, h * 0.12f, w * 0.5f, h * 0.12f)
+                quadraticTo(w * 0.24f, h * 0.12f, w * 0.24f, h * 0.48f)
+                quadraticTo(w * 0.24f, h * 0.64f, w * 0.14f, h * 0.76f)
+                close()
+            }
+            drawPath(bell, color, style = st)
+            drawLine(color, Offset(w * 0.42f, h * 0.9f), Offset(w * 0.58f, h * 0.9f), st.width, StrokeCap.Round)
         }
     }
 }

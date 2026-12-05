@@ -16,6 +16,7 @@ cukup dilihat sekilas. Tanpa root, tanpa iklan, tanpa telemetri.
 - **Timer dan sesi fokus**: ketuk Panon saat diam untuk mulai timer 5/10/25 menit atau sesi fokus
   (25 + 5 menit, 4 putaran). Pil menampilkan cincin progres dan sisa waktu; getar dan bunyi saat habis.
 - **Tampilan**: Aurora warna album yang mengalir, bayangan lembut di bawah pil (bisa dimatikan).
+- **Shortcut**: tahan pil untuk senter, screenshot, kunci layar, notifikasi, dan sampai 4 app favorit.
 - **Ukuran dan posisi**: lebar, tinggi, geser horizontal/vertikal, terpisah untuk saat diam dan saat terbuka.
 - **Pengaturan**: saklar per pill, tampilkan lirik, lirik online, sembunyikan banner sistem, pulihkan otomatis.
 
