@@ -12,6 +12,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import dev.kreativa.panon.pills.Pill
 import dev.kreativa.panon.pills.PillHub
+import dev.kreativa.panon.settings.Preset
+import dev.kreativa.panon.settings.Prefs
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -220,8 +224,13 @@ fun Panon(anchor: Anchor, expanded: MutableState<Boolean>, onTarget: (DpSize) ->
     )
     val showCompact by remember { derivedStateOf { compactAlpha.value > 0.01f } }
     val showPanel by remember { derivedStateOf { panelAlpha.value > 0.01f } }
-    val accent = t?.accent?.let { Color(it) } ?: Fallback
-    val aurora = t?.palette?.map { Color(it) }.orEmpty().ifEmpty { listOf(accent) }
+    val preset by Prefs.preset.collectAsState()
+    val auroraOn by Prefs.aurora.flow.collectAsState()
+    val albumColor = t?.accent?.let { Color(it) } ?: Fallback
+    // Stealth: semua aksen putih, tanpa warna album.
+    val accent = if (preset == Preset.Stealth) Color.White else albumColor
+    val aurora = t?.palette?.map { Color(it) }.orEmpty().ifEmpty { listOf(albumColor) }
+    val showAurora = auroraOn && preset != Preset.Stealth
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(
@@ -232,9 +241,13 @@ fun Panon(anchor: Anchor, expanded: MutableState<Boolean>, onTarget: (DpSize) ->
                     shape = PillShape(w.value.toPx(), h.value.toPx(), r.value.toPx())
                     clip = true
                 }
-                .background(Color.Black),
+                .background(Color.Black)
+                .drawWithContent {
+                    drawContent()
+                    if (preset == Preset.Neon) drawNeonEdge(albumColor, w.value.toPx(), h.value.toPx(), r.value.toPx())
+                },
         ) {
-            if (t != null) Aurora(aurora, playing, w, h, Modifier.matchParentSize())
+            if (t != null && showAurora) Aurora(aurora, playing, w, h, Modifier.matchParentSize())
 
             // Panel selalu disiapkan (alpha 0) supaya saat diketuk tidak ada biaya komposisi pertama.
             if (t != null) {
@@ -542,6 +555,20 @@ private fun Aurora(colors: List<Color>, playing: Boolean, w: State<Dp>, h: State
     } else {
         Canvas(modifier) { drawAurora(colors, 0f, w.value.toPx(), h.value.toPx()) }
     }
+}
+
+/** Neon: garis tepi warna album dengan cahaya lembut ke dalam (di luar pil sudah terpotong clip). */
+private fun DrawScope.drawNeonEdge(color: Color, w: Float, h: Float, r: Float) {
+    val left = (size.width - w) / 2f
+    val glow = 6.dp.toPx()
+    val line = 1.5.dp.toPx()
+    drawRoundRect(
+        color.copy(alpha = 0.28f), Offset(left, 0f), Size(w, h), CornerRadius(r), style = Stroke(glow),
+    )
+    drawRoundRect(
+        color, Offset(left + line / 2, line / 2), Size(w - line, h - line), CornerRadius((r - line / 2).coerceAtLeast(0f)),
+        style = Stroke(line),
+    )
 }
 
 private fun DrawScope.drawAurora(colors: List<Color>, phase: Float, w: Float, h: Float) {

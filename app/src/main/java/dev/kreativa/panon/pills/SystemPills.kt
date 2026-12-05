@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import dev.kreativa.panon.settings.Prefs
 
 /**
  * Pill dari sistem: mulai mengisi daya, dan perangkat audio (earbuds, speaker, headset) tersambung.
@@ -24,7 +25,7 @@ class SystemPills(private val context: Context) {
 
     private val power = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            if (i.action != Intent.ACTION_POWER_CONNECTED) return
+            if (i.action != Intent.ACTION_POWER_CONNECTED || !Prefs.pillCharging.value) return
             val level = c.getSystemService(BatteryManager::class.java)
                 ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: return
             PillHub.post(Pill.Charging(level.coerceIn(0, 100)))
@@ -39,7 +40,7 @@ class SystemPills(private val context: Context) {
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
             // Panggilan pertama berisi semua perangkat yang sudah tersambung; itu bukan "baru tersambung".
-            if (SystemClock.elapsedRealtime() - startedAt < 1500) return
+            if (SystemClock.elapsedRealtime() - startedAt < 1500 || !Prefs.pillDevice.value) return
             val d = added.firstOrNull { it.isSink && it.type in sinks } ?: return
             val name = d.productName?.toString()?.trim().orEmpty().ifEmpty {
                 if (d.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || d.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES) {

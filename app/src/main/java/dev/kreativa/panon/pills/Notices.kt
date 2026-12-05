@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.graphics.drawable.toBitmap
+import dev.kreativa.panon.settings.Prefs
 
 /**
  * Memilih notifikasi yang layak jadi pill: yang memang berbunyi/muncul (importance >= DEFAULT),
@@ -25,6 +26,7 @@ class Notices(private val context: Context) {
     )
 
     fun onPosted(sbn: StatusBarNotification, ranking: NotificationListenerService.RankingMap?) {
+        if (!Prefs.pillNotice.value) return
         val n = sbn.notification ?: return
         if (sbn.packageName == context.packageName) return
         if (sbn.isOngoing || n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0) return

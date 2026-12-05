@@ -13,13 +13,22 @@ cukup dilihat sekilas. Tanpa root, tanpa iklan, tanpa telemetri.
 - **Lirik sinkron** dari file `.lrc` lokal atau [LRCLIB](https://lrclib.net).
 - **Aurora**: cahaya warna album di bawah pil.
 - **Pills**: notifikasi masuk (ketuk untuk membuka), mulai mengisi daya, perangkat audio tersambung.
+- **Preset**: Default, Stealth (hitam polos, paling hemat), Neon (tepi menyala warna album).
+- **Pengaturan**: saklar per pill, Aurora, lirik online, sembunyikan banner sistem, pulihkan otomatis.
 
 ## Izin
 | Izin | Untuk |
 |---|---|
 | Aksesibilitas | Menggambar Panon di atas status bar. Isi layar tidak dibaca. |
 | Akses notifikasi | Membaca lagu yang diputar dan notifikasi untuk pill. |
-| Internet | Hanya mengambil lirik dari LRCLIB (judul, artis, album, durasi). |
+| Internet | Hanya mengambil lirik dari LRCLIB (judul, artis, album, durasi). Bisa dimatikan di Pengaturan. |
+| `WRITE_SECURE_SETTINGS` (opsional, lewat ADB) | Menyembunyikan banner notifikasi sistem, dan menyalakan Panon lagi kalau ROM mematikannya. |
+
+Izin opsional diberikan sekali dari komputer:
+
+```powershell
+adb shell pm grant dev.kreativa.panon android.permission.WRITE_SECURE_SETTINGS
+```
 
 Isi notifikasi hanya ditampilkan di layar, tidak disimpan dan tidak dikirim. Saat layar terkunci, isi pesan disembunyikan.
 

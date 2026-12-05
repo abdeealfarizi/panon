@@ -2,6 +2,7 @@ package dev.kreativa.panon.lyrics
 
 import android.content.Context
 import dev.kreativa.panon.media.MediaHub
+import dev.kreativa.panon.settings.Prefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -79,6 +80,7 @@ object LyricsHub {
         if (hit.exists()) return runCatching { hit.readText() }.getOrNull()
         val none = File(cache, "$key.none")
         if (none.exists() && System.currentTimeMillis() - none.lastModified() < NONE_TTL_MS) return null
+        if (!Prefs.lyricsOnline.value) return null // luring: tidak menyentuh jaringan
 
         val result = ask(t) ?: return null // gagal jaringan: coba lagi lain kali
         val found = result.getOrNull()
