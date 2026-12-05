@@ -48,6 +48,7 @@ class PanonService : AccessibilityService() {
         LyricsHub.start(this)
         Sessions.start(this)
         Shortcuts.attach(this)
+        Screen.start(this)
         systemPills.start()
         show()
     }
@@ -57,6 +58,7 @@ class PanonService : AccessibilityService() {
     override fun onDestroy() {
         systemPills.stop()
         Shortcuts.detach()
+        Screen.stop(this)
         val wm = getSystemService(WindowManager::class.java)
         listOfNotNull(touchRoot, drawRoot).forEach { runCatching { wm.removeView(it) } }
         touchRoot = null

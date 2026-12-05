@@ -15,6 +15,10 @@ import dev.kreativa.panon.pills.PillHub
 import dev.kreativa.panon.sessions.Phase
 import dev.kreativa.panon.sessions.Session
 import dev.kreativa.panon.sessions.Sessions
+import dev.kreativa.panon.overlay.Screen
+import android.animation.ValueAnimator
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import dev.kreativa.panon.shortcuts.Action
 import dev.kreativa.panon.shortcuts.FavoriteApp
 import dev.kreativa.panon.shortcuts.Shortcuts
@@ -207,6 +211,24 @@ private fun rememberClock(running: Boolean): State<Long> {
     return now
 }
 
+/**
+ * Jam bersama untuk animasi ambient (Aurora, visualizer), 30 fps, bukan mengikuti refresh rate layar (90 Hz).
+ * Hanya berdetak saat dibutuhkan; saat berhenti, gambar diam di posisi terakhir.
+ */
+private val LocalAmbient = staticCompositionLocalOf<State<Long>> { mutableLongStateOf(0L) }
+
+@Composable
+private fun rememberAmbientClock(running: Boolean): State<Long> {
+    val t = remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+    LaunchedEffect(running) {
+        while (running) {
+            t.longValue = SystemClock.uptimeMillis()
+            delay(33)
+        }
+    }
+    return t
+}
+
 /** Jam dinding untuk sesi timer/fokus (waktu berakhirnya disimpan sebagai jam dinding). */
 @Composable
 private fun rememberWallClock(running: Boolean): State<Long> {
@@ -245,6 +267,7 @@ fun Panon(
     val pill by PillHub.current.collectAsState()
     val session by Sessions.current.collectAsState()
     val previewOpen by Preview.open.collectAsState()
+    val screenOn by Screen.on.collectAsState()
     val mode = when {
         previewOpen || expanded.value || shortcuts.value -> Mode.Expanded
         pill != null -> Mode.Pill
@@ -285,11 +308,14 @@ fun Panon(
     val lyricPill = synced != null && playing
     val lyricPanel = synced != null
 
-    val clock = rememberClock(running = playing && (synced != null || mode == Mode.Expanded))
+    val clock = rememberClock(running = screenOn && playing && (synced != null || mode == Mode.Expanded))
     val lineIndex by remember(t, synced) {
         derivedStateOf { if (t == null) null else synced?.indexAt(t.positionNow(clock.value) + LYRIC_LEAD_MS) }
     }
-    val wall = rememberWallClock(running = s != null && !s.paused && (mode == Mode.Session || mode == Mode.Expanded))
+    val wall = rememberWallClock(running = screenOn && s != null && !s.paused && (mode == Mode.Session || mode == Mode.Expanded))
+    // Animasi ambient hanya saat layar menyala, lagu diputar, dan animasi sistem tidak dimatikan.
+    val motion = remember(screenOn) { ValueAnimator.areAnimatorsEnabled() }
+    val ambient = rememberAmbientClock(screenOn && motion && playing && (mode == Mode.Compact || mode == Mode.Expanded))
 
     // Pengaturan tampilan, ukuran, dan posisi.
     val auroraOn by Prefs.aurora.flow.collectAsState()
@@ -367,6 +393,7 @@ fun Panon(
         shortcuts.value = true
     }
 
+    CompositionLocalProvider(LocalAmbient provides ambient) {
     Box(Modifier.fillMaxSize()) {
     // Bayangan di luar pil (tidak ikut terpotong bentuk pil) untuk kesan kedalaman.
     if (shadowOn) {
@@ -505,6 +532,7 @@ fun Panon(
                 }
             }
         }
+    }
     }
     }
 }
@@ -988,16 +1016,11 @@ private fun clockText(ms: Long): String {
  */
 @Composable
 private fun Aurora(colors: List<Color>, playing: Boolean, w: State<Dp>, h: State<Dp>, modifier: Modifier) {
-    if (playing) {
-        val wave = rememberInfiniteTransition(label = "aurora")
-        // Satu putaran 9 detik, linear: gelombang mengalir terus tanpa "tersentak" di ujung putaran.
-        val phase = wave.animateFloat(
-            0f, (2 * PI).toFloat(),
-            infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart), label = "phase",
-        )
-        Canvas(modifier) { drawAurora(colors, phase.value, w.value.toPx(), h.value.toPx()) }
-    } else {
-        Canvas(modifier) { drawAurora(colors, 0.6f, w.value.toPx(), h.value.toPx()) }
+    val ambient = LocalAmbient.current
+    Canvas(modifier) {
+        // Satu putaran 9 detik. Jam ambient berdetak 30 fps dan berhenti saat dijeda/layar mati.
+        val phase = if (playing) (ambient.value % 9000L) / 9000f * (2 * PI).toFloat() else 0.6f
+        drawAurora(colors, phase, w.value.toPx(), h.value.toPx())
     }
 }
 
@@ -1036,28 +1059,21 @@ private fun Artwork(art: Bitmap?, accent: Color, size: Dp, corner: Dp) {
 /** Visualizer ringan: 4 batang bergerak saat lagu diputar, diam (tanpa animasi) saat dijeda. */
 @Composable
 private fun Bars(color: Color, playing: Boolean, modifier: Modifier) {
-    if (playing) BarsLive(color, modifier) else BarsStill(color, modifier)
-}
-
-@Composable
-private fun BarsStill(color: Color, modifier: Modifier) {
-    Canvas(modifier) { drawBars(color, List(4) { 0.25f }) }
-}
-
-@Composable
-private fun BarsLive(color: Color, modifier: Modifier) {
-    val beat = rememberInfiniteTransition(label = "bars")
-    val speeds = intArrayOf(420, 560, 380, 500)
-    val levels = speeds.mapIndexed { i, ms ->
-        beat.animateFloat(
-            initialValue = 0.25f + 0.1f * i,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(ms), RepeatMode.Reverse),
-            label = "bar$i",
+    val ambient = LocalAmbient.current
+    Canvas(modifier) {
+        val t = ambient.value
+        drawBars(
+            color,
+            List(4) { i ->
+                if (!playing) 0.25f
+                else 0.25f + 0.75f * (0.5f + 0.5f * sin(t / BarPeriods[i] * 2f * PI.toFloat() + i * 1.7f))
+            },
         )
     }
-    Canvas(modifier) { drawBars(color, levels.map { it.value }) }
 }
+
+/** Periode tiap batang (ms), sengaja tidak seirama supaya terlihat hidup. */
+private val BarPeriods = floatArrayOf(840f, 1120f, 760f, 1000f)
 
 private fun DrawScope.drawBars(color: Color, levels: List<Float>) {
     val n = levels.size

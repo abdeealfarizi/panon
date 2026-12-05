@@ -10,6 +10,7 @@ import android.os.Vibrator
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import dev.kreativa.panon.overlay.Screen
 import dev.kreativa.panon.pills.Pill
 import dev.kreativa.panon.pills.PillHub
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +53,8 @@ object Sessions {
     private val tick = object : Runnable {
         override fun run() {
             check()
-            main.postDelayed(this, 500)
+            // Layar mati: cukup periksa tiap detik (alarm tetap tepat waktu, CPU lebih jarang bangun).
+            main.postDelayed(this, if (Screen.on.value) 500 else 1000)
         }
     }
 
