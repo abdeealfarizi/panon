@@ -28,12 +28,24 @@ data class Track(
     val positionMs: Long,
     val positionAt: Long,
     val speed: Float,
+    /** Paket app pemutar. */
+    val pkg: String = "",
 ) {
+    /** Video pendek (TikTok, Reels, dll): bukan musik, jadi ketuk pil tidak diprioritaskan ke kontrol media. */
+    val shortVideo: Boolean get() = pkg in ShortVideoApps
+
     fun positionNow(now: Long = SystemClock.elapsedRealtime()): Long {
         val p = if (playing) positionMs + ((now - positionAt) * speed).toLong() else positionMs
         return if (durationMs > 0) p.coerceIn(0, durationMs) else p.coerceAtLeast(0)
     }
 }
+
+private val ShortVideoApps = setOf(
+    "com.zhiliaoapp.musically", "com.zhiliaoapp.musically.go", "com.ss.android.ugc.trill",
+    "com.ss.android.ugc.aweme", "com.ss.android.ugc.aweme.lite",
+    "com.instagram.android", "com.instagram.lite", "com.facebook.katana", "com.facebook.lite",
+    "com.kwai.video", "com.kwai.bulldog", "video.like", "com.snapchat.android",
+)
 
 /** Satu sumber kebenaran untuk musik: diisi MediaListener, dibaca Panon. */
 object MediaHub {
@@ -79,6 +91,7 @@ object MediaHub {
             positionMs = st?.position ?: 0L,
             positionAt = st?.lastPositionUpdateTime ?: SystemClock.elapsedRealtime(),
             speed = st?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
+            pkg = c.packageName,
         )
     }
 

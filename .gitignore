@@ -8,3 +8,9 @@ local.properties
 # Screenshot dan rekaman layar uji coba dari HP (berisi tampilan layar pribadi)
 /*.png
 /*.mp4
+
+# Kunci rilis: JANGAN pernah di-commit
+keystore.properties
+*.jks
+*.keystore
+/dist/

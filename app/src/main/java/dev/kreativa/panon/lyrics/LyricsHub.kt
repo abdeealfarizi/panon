@@ -38,6 +38,7 @@ object LyricsHub {
         if (started) return
         started = true
         val app = context.applicationContext
+        LyricExtras.start(app)
         val localDir = app.getExternalFilesDir("lyrics")?.apply { mkdirs() }
         val cacheDir = File(app.filesDir, "lyrics-cache").apply { mkdirs() }
 

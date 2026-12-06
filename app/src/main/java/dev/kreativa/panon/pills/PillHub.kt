@@ -4,6 +4,8 @@ import android.app.PendingIntent
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import dev.kreativa.panon.reply.Line
+import dev.kreativa.panon.reply.Reply
 import dev.kreativa.panon.sessions.Phase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,7 +20,16 @@ sealed class Pill(val showMs: Long) {
         val title: String,
         val text: String,
         val intent: PendingIntent?,
-    ) : Pill(4_500)
+        /** Foto pengirim (large icon notifikasi), kalau ada. */
+        val avatar: Bitmap? = null,
+        /** Warna khas app (dari ikonnya), untuk cahaya lembut di dalam pill. */
+        val accent: Int? = null,
+        val time: Long = System.currentTimeMillis(),
+        /** Sampai 3 pesan terakhir, untuk tampilan terbuka. Kosong saat terkunci. */
+        val lines: List<Line> = emptyList(),
+        /** Aksi balas cepat dari app pesan. null saat terkunci atau app tidak mendukung. */
+        val reply: Reply? = null,
+    ) : Pill(6_000)
 
     data class Charging(val level: Int) : Pill(3_000)
 
@@ -46,6 +57,15 @@ object PillHub {
         main.removeCallbacks(clear)
         _current.value = pill
         main.postDelayed(clear, pill.showMs)
+    }
+
+    /** Jari sedang menyentuh pill: jangan hilang di tengah gestur. */
+    fun hold() = main.post { main.removeCallbacks(clear) }
+
+    /** Gestur selesai tanpa aksi: pill tetap tampil sebentar lagi. */
+    fun resume() = main.post {
+        main.removeCallbacks(clear)
+        if (_current.value != null) main.postDelayed(clear, 3_000)
     }
 
     fun dismiss() = main.post {

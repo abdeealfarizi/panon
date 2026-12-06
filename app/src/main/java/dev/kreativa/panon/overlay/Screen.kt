@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +29,18 @@ object Screen {
     val locked: StateFlow<Boolean> = _locked
 
     private var keyguard: KeyguardManager? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * Selama layar menyala dan terkunci, cek ulang tiap 250 ms: buka dengan wajah/sidik jari tidak selalu
+     * langsung terbaca dari siaran (layar kunci masih beranimasi menghilang saat siarannya datang).
+     */
+    private val poll = object : Runnable {
+        override fun run() {
+            _locked.value = keyguard?.isKeyguardLocked == true
+            if (_on.value && _locked.value) main.postDelayed(this, 250)
+        }
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -34,7 +48,10 @@ object Screen {
                 Intent.ACTION_SCREEN_ON -> _on.value = true
                 Intent.ACTION_SCREEN_OFF -> _on.value = false
             }
-            _locked.value = keyguard?.isKeyguardLocked == true
+            main.removeCallbacks(poll)
+            // Pengguna sudah masuk: pasti terbuka, walau keyguard masih menutup animasinya.
+            if (i.action == Intent.ACTION_USER_PRESENT) _locked.value = false
+            else poll.run()
         }
     }
 
@@ -55,6 +72,7 @@ object Screen {
     }
 
     fun stop(context: Context) {
+        main.removeCallbacks(poll)
         runCatching { context.unregisterReceiver(receiver) }
     }
 
